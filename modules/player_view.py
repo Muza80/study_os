@@ -217,6 +217,8 @@ class PlayerView(Gtk.Paned):
             osd_level=1, hr_seek="yes",
             # Ses: daha büyük tampon, indirme sürerken işlemci sıkışsa da cızırtı/kesilme olmasın
             audio_buffer=0.5, volume_max=VOLUME_MAX, volume=self._cfg_volume(),
+            # Duraklatınca ses aygıtı uyumasın: uzun duraklatmadan sonra devam edince görüntü donuyordu
+            audio_stream_silence=bool(self.cfg.get("mpv_pause_silence")),
         )
         ao = self.cfg.get("mpv_ao") or "auto"
         if ao != "auto":

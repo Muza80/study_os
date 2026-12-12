@@ -45,6 +45,7 @@ FIELDS = [
     ("mpv_gpu_context", "GPU bağlamı", "combo", ["x11egl", "auto"]),
     ("mpv_cache_mb", "Önbellek (MB)", "int", (8, 128)),
     ("mpv_ao", "Ses çıkışı", "combo", ["auto", "alsa", "pulse", "pipewire"]),
+    ("mpv_pause_silence", "Duraklatınca ses aygıtını açık tut (devam edince donmayı önler)", "bool", None),
     ("—", "Pomodoro ve hedefler", None, None),
     ("pomo_work", "Odak süresi (dk)", "int", (5, 120)),
     ("pomo_short", "Kısa mola (dk)", "int", (1, 30)),

@@ -196,6 +196,10 @@ kopmaların asıl nedeni uzaklık ya da engeldir. `iw` paketini install.sh kurar
 
 - **Video takılıyor:** Ayarlar → Donanım çözme = `vaapi`. `vainfo` çıktısında H264 görünmeli. Olmazsa Video çıkışı = `xv`.
 - **Görüntü yok, ses var:** Video çıkışı = `x11` veya GPU bağlamı = `auto` deneyin.
+- **Uzun duraklatmadan sonra video devam etmiyor (düğme ❚❚, görüntü donuk):** Ses aygıtı duraklatma
+  sırasında uykuya geçip uyanamıyordu. Uygulama artık duraklatılmışken sessizlik göndererek aygıtı açık
+  tutar (Ayarlar → "Duraklatınca ses aygıtını açık tut", varsayılan açık). Yine olursa
+  Ayarlar → Ses çıkışı = `alsa` deneyin.
 - **Ses yok:** `aplay -l` ile ses kartının göründüğünü kontrol edin. Bay Trail cihazlarda genelde `alsa-ucm-conf` paketi gerekir. antiX'te Ayarlar → Ses çıkışı = `alsa` deneyin.
 - **YouTube indirmesi hata veriyor:** Ayarlar → yt-dlp'yi güncelle. 32-bit sistemde `quickjs` kurulu olmalı.
   Uygulama `~/.local/bin/yt-dlp`'yi (install.sh'nin kurduğu güncel sürüm) dağıtımın paketine tercih eder;

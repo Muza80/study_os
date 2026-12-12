@@ -74,6 +74,10 @@ DEFAULTS = {
     "mpv_gpu_context": "x11egl",   # gömme X11 penceresine yapılır; Wayland denemesin
     "mpv_cache_mb": 32,
     "mpv_ao": "auto",              # antiX genelde saf ALSA: "alsa" seçmek PipeWire/Pulse denemesini atlar
+    # Duraklatınca ses akışı kapanmasın, sessizlik gitsin: ses sunucusu birkaç sn boşta kalan aygıtı
+    # uyutur, devam edince uyanması saniyelerce sürebilir ya da hiç olmaz; görüntü sese bağlı olduğu
+    # için o sürede donar. Bedeli: duraklatılmışken çok az işlemci.
+    "mpv_pause_silence": True,
     # Ses (oynatıcıdaki denetimlerden değişir, burada saklanır)
     "volume": 100,                 # 0-150; küçük hoparlör için 100'ün üstüne çıkılabilir
     "speech_boost": False,         # konuşmayı belirginleştir (hafif kompresör)
