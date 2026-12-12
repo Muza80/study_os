@@ -18,6 +18,18 @@ ortamı. Python 3 + GTK3 + libmpv + SQLite ile yazıldı; Electron yok, tarayıc
 
 ## Kurulum (antiX)
 
+Önce sistemi kontrol edin:
+
+```bash
+uname -m; cat /etc/antix-version; python3 --version
+```
+
+- **Python 3.10 veya üstü gerekir** (video indirme aracı yt-dlp bunu ister). antiX 23 ve 26 uygundur; antiX 21'deki 3.9 yetmez.
+- **`x86_64` (64-bit):** Her şey çalışır.
+- **`i686` (32-bit):** YouTube indirmesi için quickjs'in 2023-12-09 veya daha yeni sürümü gerekir. Bu sürüm antiX 26'da (Debian 13) var, antiX 23'te yok. Eski sistemde yerel dosya ekleme ve uygulamanın geri kalanı yine çalışır.
+
+Kurulum betiği bu durumları kendisi de denetler ve sorun varsa uyarır.
+
 ```bash
 sudo apt install git
 git clone https://github.com/Muza80/study_os.git ~/study_os

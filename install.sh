@@ -111,6 +111,17 @@ fi
 if [ "$ARCH" != "x86_64" ] && ! command -v qjs >/dev/null 2>&1 && ! command -v node >/dev/null 2>&1; then
     warn "32-bit sistemde JS motoru bulunamadı; YouTube indirmeleri başarısız olabilir. 'Dosya ekle' her zaman çalışır."
 fi
+# yt-dlp, YouTube için quickjs'in 2023-12-09 ve sonrası sürümünü ister (Debian 12'deki 2021 sürümü yetmez)
+if [ "$ARCH" != "x86_64" ] && command -v qjs >/dev/null 2>&1; then
+    QJS_V="$(qjs -h 2>&1 | grep -o '20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]' | head -1 | tr -d -)"
+    if [ -n "$QJS_V" ] && [ "$QJS_V" -lt 20231209 ]; then
+        warn "quickjs sürümü eski ($QJS_V); YouTube indirmeleri çalışmayabilir. Debian 13 tabanlı antiX 26 yeni sürümü getirir. 'Dosya ekle' her zaman çalışır."
+    fi
+fi
+# yt-dlp en az Python 3.10 ister (antiX 21 / Debian 11'deki 3.9 yetmez)
+if ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 10))' 2>/dev/null; then
+    warn "Python $(python3 -c 'import platform; print(platform.python_version())' 2>/dev/null) eski: yt-dlp en az 3.10 ister, video indirme çalışmaz. antiX 23 veya 26'ya geçmeniz gerekir."
+fi
 
 # ---------------------------------------------------------------------------
 # 3) Başlatıcı, menü ve masaüstü kısayolu
