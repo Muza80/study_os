@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.pyc
+
+# Kullanıcı verisi asla depoya girmez (zaten depo dışında tutuluyor; emniyet için)
+*.db
+*.db-wal
+*.db-shm
+config.json
+*.log
+.env
+
+# Video / altyazı
+*.mp4
+*.mkv
+*.webm
+*.m4a
+*.srt
+*.vtt

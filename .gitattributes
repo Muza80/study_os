@@ -1,0 +1,3 @@
+# Windows'ta geliştirilse de Linux'ta çalışacak: betikler her zaman LF satır sonuyla
+* text=auto eol=lf
+*.svg text eol=lf

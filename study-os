@@ -1,0 +1,14 @@
+#!/bin/sh
+# Study OS başlatıcı. Menü kısayolu ve ~/.local/bin/study-os bunu çalıştırır.
+APP_DIR="$(dirname "$(readlink -f "$0")")"
+export NO_AT_BRIDGE=1          # erişilebilirlik veriyolu: açılışı yavaşlatır, RAM yer
+export GDK_BACKEND=x11
+export PATH="$HOME/.local/bin:$PATH"
+LOG="${XDG_DATA_HOME:-$HOME/.local/share}/study_os/last-run.log"
+mkdir -p "$(dirname "$LOG")"
+# --fetch: uygulama kapalıyken indirme sırasını işle (cron çağırır; arayüz açılmaz)
+if [ "$1" = "--fetch" ]; then
+    shift
+    exec nice -n 10 python3 "$APP_DIR/fetch.py" "$@" 2>>"$(dirname "$LOG")/fetch-errors.log"
+fi
+exec python3 "$APP_DIR/main.py" "$@" 2>"$LOG"
