@@ -7,6 +7,7 @@ ortamı. Python 3 + GTK3 + libmpv + SQLite ile yazıldı; Electron yok, tarayıc
 - **Zaman damgalı notlar:** Yazmaya başladığın an kaydedilir, nota tıklayınca video o saniyeye atlar
 - **İndirme:** yt-dlp ile 720p H.264 ve altyazı (TR/EN), oynatma listesi desteği, yerel dosya ekleme
 - **Müfredat:** Dönemin bütün dersleri ve konuları tek ekranda; konu başına video, ilerleme
+- **Hazır müfredat:** 9-12. sınıf seçin (11-12'de alan da), o sınıfın bütün dersleri MEB programındaki ünite ve konularıyla tek tıkla eklenir
 - **Asistan video seçimi:** Her konu için YouTube'da arar, en uygun ders videosunu seçer
 - **Akıllı indirme:** Seçilen videolar gece ya da cihaz boştayken, boş yere göre iner; uygulama kapalıyken de
 - **Takvim:** Görevler, sınav geri sayımı, gün işaretleri
@@ -82,7 +83,15 @@ Depo dışında tutulur; `git pull` hiçbir zaman notlarınızı ya da kartları
 konu bir karedir. Kare rengi koyudan açığa doğru konunun durumunu gösterir: video yok, video
 sırada, video hazır, konu bitti. Turuncu çerçeve indirme hatası demektir. Kareye tıklayınca o ders açılır.
 
-1. **+ Ders** ile ders ekleyin. İzlenceyi ya da kazanım listesini yapıştırın; her satır bir konu
+1. En hızlısı **Hazır müfredat** (ders yokken **Sınıfımı seç ve başla**): sınıfı, 11 ve 12. sınıfta
+   alanı (Sayısal, Eşit Ağırlık, Sözel) seçin, istemediğiniz dersin işaretini kaldırın. Dersler
+   ünite ve konularıyla eklenir, internet gerekmez. 2026-2027'de 9, 10 ve 11. sınıflar Türkiye
+   Yüzyılı Maarif Modeli programıyla okur; bu listeler [tymm.meb.gov.tr](https://tymm.meb.gov.tr)
+   adresindeki programlardan alındı. 12. sınıflar önceki (2018) programla okur; bu derslerin listesini
+   asistan ilk müfredat kontrolünde doğrular. Aynı sınıfı yeniden eklemek var olan ders ve konuları
+   çoğaltmaz, işaretlediğiniz konulara dokunmaz.
+
+   Kendi dersiniz için **+ Ders** ile ders ekleyin. İzlenceyi ya da kazanım listesini yapıştırın; her satır bir konu
    olur, `# Ünite` ile başlayan ya da `:` ile biten satır ünite başlatır. Liste yoksa
    **Asistan çıkarsın** ile asistan dönem konularını önerir; mutlaka kontrol edin.
 2. **Asistanı çalıştır**: asistana süre verin (varsayılan 15 dk) ve ne yapacağını seçin. Açık

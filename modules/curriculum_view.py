@@ -13,7 +13,7 @@ from gi.repository import Gdk, GLib, Gtk, Pango
 
 import subprocess
 
-from core import curator
+from core import curator, presets
 from core.ai_agent import Agent
 from core.curriculum import parse_outline
 from core.fetcher import fmt_gb, storage_status
@@ -200,6 +200,9 @@ class CurriculumView(Gtk.Box):
         self.find_all_btn = button("Asistanı çalıştır", self.run_session, "primary",
                                    "Açık ders varsa yalnız o ders, yoksa bütün dersler. Önceki notlarından devam eder.")
         top.pack_start(self.find_all_btn, False, False, 0)
+        top.pack_start(button("Hazır müfredat", self.preset_dialog, None,
+                              "Sınıfınızı seçin: o sınıfın bütün dersleri ünite ve konularıyla eklenir"),
+                       False, False, 0)
         top.pack_start(button("+ Ders", self.add_course_dialog), False, False, 0)
         self.pack_start(top, False, False, 0)
 
@@ -230,8 +233,20 @@ class CurriculumView(Gtk.Box):
         ov.pack_start(self.ov_summary, False, False, 0)
         self.map = TopicMap(self._pick_topic)
         ov.pack_start(self.map, False, False, 0)
-        self.ov_empty = label("Henüz ders yok. Sağ üstten “+ Ders” ile ders ekleyin; konu listesini "
-                              "yapıştırabilir ya da asistana çıkarttırabilirsiniz.", "dim", wrap=True)
+        # Boş başlangıç: tek tıkla sınıfın hazır müfredatı ya da elle ders
+        self.ov_empty = vbox(10)
+        self.ov_empty.pack_start(label("Henüz ders yok.", "h2"), False, False, 0)
+        self.ov_empty.pack_start(label("Hızlı başlangıç: sınıfınızı seçin, o sınıfın bütün dersleri MEB "
+                                       "programındaki ünite ve konularıyla eklensin.", "dim", wrap=True),
+                                 False, False, 0)
+        start = button("Sınıfımı seç ve başla", self.preset_dialog, "primary")
+        start.set_halign(Gtk.Align.START)
+        self.ov_empty.pack_start(start, False, False, 0)
+        self.ov_empty.pack_start(label("Ya da sağ üstten “+ Ders” ile kendi dersinizi ekleyin; konu listesini "
+                                       "yapıştırabilir ya da asistana çıkarttırabilirsiniz.", "dim", wrap=True),
+                                 False, False, 0)
+        for w in self.ov_empty.get_children():
+            w.show()
         ov.pack_start(self.ov_empty, False, False, 0)
         for w in (self.map, self.ov_empty):
             w.set_no_show_all(True)      # görünürlüğü refresh() belirler, show_all() değil
@@ -661,6 +676,86 @@ class CurriculumView(Gtk.Box):
             self.app.bus.emit("data-changed", "curriculum")
         else:
             self._ai_build(cname, cterm, text)
+
+    def preset_dialog(self):
+        """Sınıf (ve 11-12'de alan) seçilir; o sınıfın dersleri konularıyla birlikte eklenir."""
+        dlg = Gtk.Dialog(title="Hazır müfredat", transient_for=self.app.win, modal=True)
+        dlg.set_default_size(520, 480)
+        box = dlg.get_content_area()
+        box.set_spacing(8)
+        box.set_border_width(10)
+        grid = Gtk.Grid(column_spacing=8, row_spacing=6)
+        grade = Gtk.ComboBoxText()
+        for g in presets.GRADES:
+            grade.append(g, "%s. sınıf" % g)
+        grade.set_active_id("12")
+        alan = Gtk.ComboBoxText()
+        for a in presets.ALANLAR:
+            alan.append(a, a)
+        alan.append("", "Bütün dersler")
+        alan.set_active_id(presets.SAY)
+        alan_lb = label("Alan", "dim")
+        term = Gtk.Entry(text=default_term())
+        term.set_hexpand(True)
+        grid.attach(label("Sınıf", "dim"), 0, 0, 1, 1)
+        grid.attach(grade, 1, 0, 1, 1)
+        grid.attach(alan_lb, 0, 1, 1, 1)
+        grid.attach(alan, 1, 1, 1, 1)
+        grid.attach(label("Dönem", "dim"), 0, 2, 1, 1)
+        grid.attach(term, 1, 2, 1, 1)
+        box.pack_start(grid, False, False, 0)
+        info = label("", "dim", wrap=True)
+        box.pack_start(info, False, False, 0)
+        checks = vbox(2)
+        sw = scrolled(checks)
+        sw.set_vexpand(True)
+        box.pack_start(sw, True, True, 0)
+        box.pack_start(label("Var olan dersler ve konular tekrar eklenmez. Listeyi sonra düzenleyebilir, "
+                             "asistana kontrol ettirebilirsiniz.", "dim", wrap=True), False, False, 0)
+
+        def rebuild(*_):
+            g = grade.get_active_id()
+            with_alan = g in presets.ALAN_GRADES
+            alan_lb.set_visible(with_alan)
+            alan.set_visible(with_alan)
+            a = (alan.get_active_id() or None) if with_alan else None
+            clear(checks)
+            for c in presets.courses_for(g, a):
+                n = len(parse_outline(c["outline"]))
+                cb = Gtk.CheckButton(label="%s  (%d konu)" % (c["name"], n), active=True)
+                cb.course_name = c["name"]
+                checks.pack_start(cb, False, False, 0)
+            checks.show_all()
+            info.set_text("Kaynak: MEB Türkiye Yüzyılı Maarif Modeli programı (tymm.meb.gov.tr). 2026-2027'de "
+                          "9, 10 ve 11. sınıflar bu programla okur." if g != "12" else
+                          "12. sınıflar 2026-2027'de önceki (2018) programla okur; üniteler o programdandır. "
+                          "Asistan “Her şey” kipinde bu listeyi kontrol edebilir.")
+
+        grade.connect("changed", rebuild)
+        alan.connect("changed", rebuild)
+        dlg.add_button("İptal", Gtk.ResponseType.CANCEL)
+        ok = dlg.add_button("Dersleri ekle", Gtk.ResponseType.OK)
+        ok.get_style_context().add_class("primary")
+        dlg.show_all()
+        rebuild()
+        resp = dlg.run()
+        g = grade.get_active_id()
+        names = [cb.course_name for cb in checks.get_children() if cb.get_active()]
+        a = (alan.get_active_id() or None) if g in presets.ALAN_GRADES else None
+        t = term.get_text().strip()
+        dlg.destroy()
+        if resp != Gtk.ResponseType.OK or not names:
+            return
+        n_c, n_t = presets.apply_preset(self.db, g, names, a, t)
+        self.course_id = None
+        self.app.bus.emit("data-changed", "curriculum")
+        if not (n_c or n_t):            # eklenenler genel bakışta görünür; hiçbir şey eklenmediyse söyle
+            msg = Gtk.MessageDialog(title="Hazır müfredat", transient_for=self.app.win, modal=True,
+                                    message_type=Gtk.MessageType.INFO,
+                                    buttons=Gtk.ButtonsType.OK,
+                                    text="%s. sınıfın seçilen dersleri zaten ekli; yeni konu yok." % g)
+            msg.run()
+            msg.destroy()
 
     # -- asistan ---------------------------------------------------------------
     def _log(self, text, newline=True):
