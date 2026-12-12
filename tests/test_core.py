@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from core import srs  # noqa: E402
 from core.ai_agent import Agent, ToolRunner, read_transcript  # noqa: E402
-from core.downloader import build_command, find_subtitle, parse_line  # noqa: E402
+from core.downloader import build_command, find_subtitle, parse_line, progress_text  # noqa: E402
 from database import Database  # noqa: E402
 
 
@@ -78,13 +78,33 @@ class DbTest(unittest.TestCase):
 
 class DownloaderTest(unittest.TestCase):
     def test_parse(self):
-        ev = parse_line("PROG  42.0%|1.2MiB/s|00:31|Ders 1\n")
+        ev = parse_line("PROG  45.0%|12345678|25000000|1234567.8|42|avc1.64001F|Ders 1 | Türev\n")
         self.assertEqual(ev[0], "progress")
-        self.assertAlmostEqual(ev[1], 42.0)
+        self.assertAlmostEqual(ev[1], 45.0)
+        self.assertEqual(ev[2], "%45 · 12,3 / 25,0 MB · 1,2 MB/s · kalan 0:42")
+        self.assertEqual(ev[3], "Ders 1 | Türev")          # başlıktaki "|" bozmasın
+        # ses parçası ayrıca iner; bilinmeyen alanlar (NA) yazılmaz, yüzde baytlardan hesaplanır
+        ev = parse_line("PROG NA|1500000|3000000|NA|NA|none|Ders 1")
+        self.assertAlmostEqual(ev[1], 50.0)
+        self.assertEqual(ev[2], "%50 · 1,5 / 3,0 MB · ses")
+        ev = parse_line("PROG  N/A%|NA|NA|NA|NA|NA|Ders")
+        self.assertEqual((ev[1], ev[2]), (0.0, "%0"))
+        # gerçek yt-dlp çıktısı: altyazının başlığı yok; kalan süre 0 yazılmaz
+        ev = parse_line("PROG 100.0%|41234|41234|410000.5|NA|NA|NA")
+        self.assertEqual((ev[2], ev[3]), ("%100 · 41 / 41 KB · 410 KB/s · altyazı", ""))
+        ev = parse_line("PROG  84.7%|8387584|9897613|7701650.6|0|avc1.42001E|Karekök")
+        self.assertEqual(ev[2], "%84 · 8,4 / 9,9 MB · 7,7 MB/s")
         ev = parse_line('DONE {"id": "x", "title": "T", "duration": 10, "filepath": "/a.mp4", "channel": null}')
         self.assertEqual(ev[1]["id"], "x")
         self.assertEqual(parse_line("ERROR: [youtube] nope")[0], "error")
         self.assertIsNone(parse_line("[download] something"))
+
+    def test_progress_text(self):
+        self.assertEqual(progress_text(100.0, 25e6, 25e6, 2e6, 0), "%100 · 25,0 / 25,0 MB · 2,0 MB/s")
+        self.assertEqual(progress_text(3.2, 9e5, 1.5e9, 85e3, 4000),
+                         "%3 · 900 KB / 1,5 GB · 85 KB/s · kalan 1 sa 06 dk")
+        self.assertEqual(progress_text(10, 1e6, None, None, 75), "%10 · 1,0 MB · kalan 1:15")
+        self.assertEqual(progress_text(60, 180e6, 300e6), "%60 · 180 / 300 MB")
 
     def test_command_forces_h264(self):
         cmd = build_command("yt-dlp", "https://y/v", {"video_dir": "/tmp/v", "max_height": 720,

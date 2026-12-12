@@ -53,6 +53,31 @@ class NetStateTest(unittest.TestCase):
         self.assertFalse(net.looks_network("Unable to download webpage: HTTP Error 404: Not Found"))
         self.assertTrue(net.looks_network("Unable to download webpage: HTTP Error 503: Service Unavailable"))
 
+    def test_server_busy_is_not_offline(self):
+        sub429 = "Unable to download video subtitles for 'en': HTTP Error 429: Too Many Requests"
+        self.assertTrue(net.looks_network(sub429))            # yeniden denenir (deneme hakkı düşmez)
+        self.assertTrue(net.server_busy(sub429))
+        self.assertFalse(net.offline_error(sub429))           # ama "bağlantı yok" sayılmaz
+        self.assertTrue(net.server_busy(urllib.error.HTTPError("u", 503, "x", {}, None)))
+        self.assertFalse(net.offline_error(urllib.error.HTTPError("u", 503, "x", {}, None)))
+        self.assertTrue(net.offline_error("ERROR: <urlopen error timed out>"))
+        self.assertTrue(net.offline_error(urllib.error.URLError(socket.gaierror(-3, "Temporary failure"))))
+        self.assertFalse(net.offline_error("HTTP Error 404: Not Found"))
+        self.assertFalse(net.offline_error(ValueError("bozuk json")))
+
+    def test_retry_on_busy_keeps_online(self):
+        net.mark(True)
+        tries = []
+
+        def fn():
+            tries.append(1)
+            if len(tries) == 1:
+                raise urllib.error.HTTPError("u", 429, "Too Many Requests", {}, None)
+            return "ok"
+        self.assertEqual(net.retry(fn, sleep=lambda s: None, check=lambda: True), "ok")
+        self.assertEqual(len(tries), 2)
+        self.assertTrue(net.known())
+
     def test_online_cache_and_listener(self):
         seen, calls = [], []
         net.on_change(seen.append)
@@ -182,6 +207,23 @@ class FetchNetTest(unittest.TestCase):
         self.assertEqual(self.row()["status"], "done")
         m.shutdown()
 
+    def test_youtube_busy_waits_without_going_offline(self):
+        NetJob.script = [(False, "Unable to download video subtitles for 'en': HTTP Error 429: Too Many Requests",
+                          True), (True, "", False)]
+        net.mark(True)
+        m = self.mgr()
+        m.tick()
+        self.drain(m)
+        r = self.row()
+        self.assertEqual((r["status"], r["attempts"]), ("queued", 0))
+        self.assertIn("meşgul (çok fazla istek): 1 dk sonra", m.state)
+        self.assertTrue(net.known())                    # üstteki "Bağlantı yok" yanmamalı
+        self.t[0] += 61
+        m.tick()
+        self.drain(m)
+        self.assertEqual(self.row()["status"], "done")
+        m.shutdown()
+
     def test_real_error_still_counts(self):
         NetJob.script = [(False, "Video unavailable", False)]
         m = self.mgr()
@@ -208,9 +250,24 @@ class StallTest(unittest.TestCase):
         self.assertTrue(job.network)
         self.assertIn("takıldı", err)
 
+    def test_job_429_marks_busy_not_offline(self):
+        old = (downloader.find_ytdlp, downloader.build_command)
+        downloader.find_ytdlp = lambda: sys.executable
+        downloader.build_command = lambda y, u, c: [sys.executable, "-c", "import sys; print(\"ERROR: Unable to "
+                                                    "download video subtitles for 'en': HTTP Error 429: Too Many "
+                                                    "Requests\"); sys.exit(1)"]
+        net.mark(True)
+        try:
+            ok, err = downloader.Job("u", {"video_dir": tempfile.mkdtemp()}).run()
+        finally:
+            downloader.find_ytdlp, downloader.build_command = old
+        self.assertFalse(ok)
+        self.assertIn("429", err)
+        self.assertTrue(net.known())
+
     def test_command_has_retry_flags(self):
         cmd = downloader.build_command("yt-dlp", "u", {"video_dir": "/tmp", "max_height": 720})
-        for flag in ("--socket-timeout", "--fragment-retries", "--retry-sleep", "--continue"):
+        for flag in ("--socket-timeout", "--fragment-retries", "--retry-sleep", "--continue", "--ignore-errors"):
             self.assertIn(flag, cmd)
 
 

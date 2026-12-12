@@ -84,12 +84,17 @@ def build_command(ytdlp, url, cfg):
         fmt = "b[vcodec^=avc1][height<={h}]/b[height<={h}]/b".format(h=h)
     out = os.path.join(cfg.get("video_dir"), "%(title).90B [%(id)s].%(ext)s")
     cmd = _low_priority() + [
-        ytdlp, "--newline", "--no-mtime", "--concurrent-fragments", "1", *NET_ARGS,
+        # --ignore-errors: altyazı inemezse (YouTube çeviri altyazılarında sık 429 verir) video yine iner;
+        # videonun kendisi inemezse yt-dlp yine hata kodu döner. Oynatma listesinde bozuk video sırayı durdurmaz.
+        ytdlp, "--newline", "--no-mtime", "--ignore-errors", "--concurrent-fragments", "1", *NET_ARGS,
         "-f", fmt, "--merge-output-format", "mp4",
         "--write-subs", "--write-auto-subs", "--sub-langs", cfg.get("sub_langs") or "tr.*,en.*",
         "-o", out,
         "--progress", "--progress-template",
-        "download:PROG %(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(info.title)s",
+        # ham sayılar: biçimlendirmeyi (Türkçe, MB) parse_line yapar; bilinmeyen alan "NA" gelir
+        "download:PROG %(progress._percent_str)s|%(progress.downloaded_bytes)s|"
+        "%(progress.total_bytes,progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s|"
+        "%(info.vcodec)s|%(info.title)s",
         "--print", "after_move:DONE %(.{id,title,duration,filepath,channel})j",
     ]
     if shutil.which("ffmpeg"):
@@ -113,17 +118,64 @@ def find_subtitle(video_path):
     return cands[0]
 
 
+def _num(text):
+    try:
+        v = float(text)
+    except (TypeError, ValueError):
+        return None
+    return v if v == v and v >= 0 else None      # NaN ve eksi değerleri at
+
+
+def fmt_mb(n):
+    """Bayt -> '12,3 MB' (1 GB üstü '1,2 GB', 1 MB altı '850 KB'); virgüllü Türkçe yazım."""
+    if n < 1000 ** 2:
+        return "%d KB" % max(1, round(n / 1000)) if n else "0 KB"
+    if n >= 1000 ** 3:
+        return ("%.1f GB" % (n / 1000 ** 3)).replace(".", ",")
+    mb = n / 1000 ** 2
+    return ("%.1f MB" % mb if mb < 100 else "%d MB" % round(mb)).replace(".", ",")
+
+
+def fmt_eta(sec):
+    sec = int(sec)
+    if sec >= 3600:
+        return "%d sa %02d dk" % (sec // 3600, sec % 3600 // 60)
+    return "%d:%02d" % (sec // 60, sec % 60)
+
+
+def progress_text(pct, done=None, total=None, speed=None, eta=None, part=""):
+    """'%45 · 12,3 / 25,0 MB · 1,2 MB/s · kalan 0:42' (bilinmeyen parçalar yazılmaz)."""
+    bits = ["%%%d" % int(pct)]
+    if done is not None and total:
+        a, b = fmt_mb(done), fmt_mb(total)
+        bits.append("%s / %s" % (a[:-3], b) if a[-2:] == b[-2:] else "%s / %s" % (a, b))
+    elif done is not None:
+        bits.append(fmt_mb(done))
+    if speed:
+        bits.append(fmt_mb(speed) + "/s")
+    if eta and pct < 100:
+        bits.append("kalan " + fmt_eta(eta))
+    if part:
+        bits.append(part)
+    return " · ".join(bits)
+
+
 def parse_line(line):
-    """('progress', percent, text) | ('done', info) | ('error', msg) | None"""
+    """('progress', yüzde, metin, başlık) | ('done', info) | ('error', msg) | None"""
     line = ANSI.sub("", line).strip()
     if line.startswith("PROG "):
-        parts = (line[5:].split("|") + ["", "", "", ""])[:4]
-        try:
-            pct = float(parts[0].strip().rstrip("%"))
-        except ValueError:
-            pct = 0.0
-        speed, eta, title = (p.strip() for p in parts[1:])
-        return ("progress", pct, "%s  %s  kalan %s" % (title[:40], speed, eta))
+        parts = (line[5:].split("|") + [""] * 7)[:7]
+        title = "|".join(line[5:].split("|")[6:]).strip() or parts[6].strip()
+        done, total, speed, eta = (_num(p.strip()) for p in parts[1:5])
+        pct = _num(parts[0].strip().rstrip("%"))
+        if pct is None:
+            pct = 100.0 * done / total if done is not None and total else 0.0
+        pct = min(pct, 100.0)
+        if title == "NA":            # altyazı dosyası: kendi başlığı yok
+            title, part = "", "altyazı"
+        else:                        # 720p'de görüntü ve ses ayrı iner, sonra birleşir
+            part = "ses" if parts[5].strip() == "none" else ""
+        return ("progress", pct, progress_text(pct, done, total, speed, eta, part), title)
     if line.startswith("DONE "):
         try:
             return ("done", json.loads(line[5:]))
@@ -150,6 +202,7 @@ class Job:
         self.stalled = False
         self.network = False       # başarısızlık ağdan mı (sıra deneme hakkı düşmesin)
         self.items = 0
+        self.title = ""            # inen videonun adı (oynatma listesinde o anki video)
         self.last_out = time.monotonic()
 
     def cancel(self):
@@ -174,7 +227,7 @@ class Job:
                                          env=env, errors="replace")
         except OSError as e:
             return False, str(e)
-        last_err, last_pct = "", -1.0
+        last_err, last_pct, last_t = "", -1.0, 0.0
         self.last_out = time.monotonic()
         threading.Thread(target=self._watch, args=(self.proc,), daemon=True).start()
         for raw in self.proc.stdout:
@@ -183,9 +236,11 @@ class Job:
             if not ev:
                 continue
             if ev[0] == "progress":
-                # Arayüzü her satırda değil, en az %1 değişince güncelle
-                if abs(ev[1] - last_pct) >= 1 or ev[1] >= 100:
-                    last_pct = ev[1]
+                self.title = ev[3] or self.title
+                # Arayüzü her satırda değil: en az %1 değişince ya da 2 sn'de bir (yavaş ağda hız/kalan süre için)
+                now = time.monotonic()
+                if abs(ev[1] - last_pct) >= 1 or ev[1] >= 100 or now - last_t >= 2:
+                    last_pct, last_t = ev[1], now
                     self.on_progress(ev[1], ev[2])
             elif ev[0] == "done":
                 info = ev[1]
@@ -204,8 +259,8 @@ class Job:
             net.mark(False)
             return False, "bağlantı takıldı (%d sn veri gelmedi)" % STALL_S
         if rc != 0 and not self.items:
-            self.network = net.looks_network(last_err)
-            if self.network:
+            self.network = net.looks_network(last_err)     # sıra deneme hakkı düşürmesin, beklesin
+            if net.offline_error(last_err):                 # 429/5xx: sunucu meşgul, ağ var
                 net.mark(False)
             return False, last_err or "İndirme başarısız (kod %d)" % rc
         net.mark(True)
@@ -271,7 +326,7 @@ def search_videos(query, n=8, timeout=60):
         return [], str(e)
     if r.returncode != 0:
         err = ANSI.sub("", r.stderr.strip())[-300:] or "arama başarısız"
-        if net.looks_network(err):
+        if net.offline_error(err):
             net.mark(False)
         return [], err
     net.mark(True)

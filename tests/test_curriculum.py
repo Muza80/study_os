@@ -230,6 +230,17 @@ class FetchManagerTest(unittest.TestCase):
             fn, a = self.calls.get_nowait()
             fn(*a)
 
+    def test_progress_carries_title_and_clears_after(self):
+        self.db.queue_download("https://y/watch?v=p1", yt_id="p1", title="Türev giriş", topic_id=self.topic,
+                               source="manual", size_est=GB)
+        m = self.mgr()
+        seen = []
+        m.on_progress = lambda item, pct, text: seen.append((pct, text, m.progress))
+        m.tick()
+        self.wait(m)
+        self.assertEqual(seen, [(50.0, "Türev giriş\nyarı", (50.0, "Türev giriş\nyarı"))])
+        self.assertIsNone(m.progress)
+
     def test_assistant_waits_for_idle_then_downloads_into_topic(self):
         d = self.db.queue_download("https://y/watch?v=k1", yt_id="k1", topic_id=self.topic, source="assistant",
                                    size_est=GB)

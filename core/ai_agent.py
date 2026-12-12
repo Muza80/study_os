@@ -661,9 +661,10 @@ class ApiError(Exception):
 class _NetDrop(Exception):
     """Geçici ağ kopması: tur yeniden istenir."""
 
-    def __init__(self, reason, partial=False):
+    def __init__(self, reason, partial=False, busy=False):
         super().__init__(str(reason))
         self.partial = partial
+        self.busy = busy           # sunucu meşgul (429/5xx): ağ var, yalnız biraz beklenir
 
 
 def _http_error_text(code, body):
@@ -823,10 +824,11 @@ class Agent:
             except _NetDrop as e:
                 if self._cancel:
                     raise ApiError("İptal edildi.")
-                net.mark(False)
+                if not e.busy:
+                    net.mark(False)
                 if attempt == STREAM_ATTEMPTS - 1:
                     raise ApiError("Bağlantı kurulamadı: %s" % e)
-                why = "Yanıt yarıda kesildi" if e.partial else "Bağlantı koptu"
+                why = "Yanıt yarıda kesildi" if e.partial else ("Sunucu meşgul" if e.busy else "Bağlantı koptu")
                 if e.partial:
                     if self.on_reset:
                         self.post(self.on_reset)
@@ -855,7 +857,7 @@ class Agent:
             resp = urllib.request.urlopen(req, timeout=READ_TIMEOUT)
         except urllib.error.HTTPError as e:
             if net.is_transient(e):           # 429 / 5xx: sunucu tarafı geçici
-                raise _NetDrop("sunucu %d" % e.code)
+                raise _NetDrop("sunucu %d" % e.code, busy=True)
             raise ApiError(_http_error_text(e.code, e.read().decode("utf-8", "replace")))
         except Exception as e:
             if self._cancel:

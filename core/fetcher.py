@@ -245,6 +245,7 @@ class FetchManager:
         self.current = None
         self.thread = None
         self.state = ""
+        self.progress = None              # (yüzde, "başlık\nayrıntı") o anki indirme için; yoksa None
         self._paused_for_video = False
         self._last_cleanup = None
         # Geri çağırmalar (çağıranın thread'inde)
@@ -355,7 +356,9 @@ class FetchManager:
         db = self.db_factory()   # sqlite bağlantısı thread'ler arası paylaşılmaz
 
         def progress(pct, text):
-            self.post(self.on_progress, item, pct, text)
+            # ilk satır video adı (oynatma listesinde o anki video), ikinci satır yüzde/boyut/hız/kalan süre
+            name = getattr(self.job, "title", "") or item["title"] or item["url"]
+            self.post(self._progress, item, pct, "%s\n%s" % (name, text))
 
         def got_item(info):
             path = info.get("filepath")
@@ -386,7 +389,13 @@ class FetchManager:
             db.close()
         self.post(self._finish, item, ok, err, network)
 
+    def _progress(self, item, pct, text):
+        if self.current is item:          # bitmiş bir işin geç gelen satırı eskisinin üstüne yazmasın
+            self.progress = (pct, text)
+            self.on_progress(item, pct, text)
+
     def _finish(self, item, ok, err, network=False):
+        self.progress = None
         paused = self._paused_for_video
         held = False
         if ok:
@@ -395,9 +404,10 @@ class FetchManager:
         elif network and not paused and err != "iptal":
             # Ağ kopması: hata sayma, sıraya geri koy; bağlantı gelince ya da bekleme bitince sürer
             self.db.set_download_status(item["id"], "queued", "ağ: " + err)
-            self.net_hold_until = self.clock() + NET_HOLD[min(self.net_fails, len(NET_HOLD) - 1)]
+            hold = NET_HOLD[min(self.net_fails, len(NET_HOLD) - 1)]
+            self.net_hold_until = self.clock() + hold
             self.net_fails += 1
-            held = True
+            held = "busy:%d" % hold if net.server_busy(err) else "net"
         elif paused:
             self.db.set_download_status(item["id"], "queued")   # video bitince sürer
         elif err == "iptal":
@@ -406,8 +416,12 @@ class FetchManager:
             self.db.set_download_status(item["id"], "failed", err)
         self.thread, self.job, self.current = None, None, None
         self._paused_for_video = False
-        if held:
+        if held == "net":
             self._set_state("Bağlantı koptu: indirme bekliyor, bağlantı gelince kaldığı yerden sürecek")
+        elif held:     # ağ var ama YouTube "çok fazla istek" / sunucu hatası verdi: bekleyip yeniden dene
+            self._set_state("YouTube şu an meşgul (%s): %d dk sonra kaldığı yerden yeniden denenecek"
+                            % ("çok fazla istek" if "429" in err else "sunucu hatası",
+                               max(1, round(int(held[5:]) / 60))))
         else:
             self._set_state("İndirildi: %s" % (item["title"] or "video")[:60] if ok
                             else ("Durdu (video oynuyor)" if paused else "Hata: %s" % err[:80]))

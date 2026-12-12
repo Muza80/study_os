@@ -297,6 +297,7 @@ class CurriculumView(Gtk.Box):
 
         app.bus.on("data-changed", self._on_data_changed)
         app.bus.on("dl-state", lambda text: self._update_storage(text))
+        app.bus.on("dl-progress", lambda item, pct, text: self._show_storage())
         self.refresh()
 
     # -- veri ------------------------------------------------------------------
@@ -372,11 +373,22 @@ class CurriculumView(Gtk.Box):
         if q["suggested"]:
             parts.append("%d öneri onay bekliyor" % q["suggested"])
         fetch = getattr(self.app, "fetch", None)
-        text = state or (fetch.state if fetch else "")
-        if text:
-            parts.append(text)
-        self.storage_lb.set_text(" · ".join(parts))
+        self._storage_parts, self._fetch_state = parts, state or (fetch.state if fetch else "")
+        self._show_storage()
         self.now_btn.set_visible(bool(q["n"]) and not (fetch and fetch.busy))
+
+    def _show_storage(self):
+        """Durum satırını yeniden yazar; disk ve sıra bilgisi önbellekten, indirme ilerlemesi canlı.
+        İlerleme saniyede birkaç kez gelebilir: burada disk taraması / veritabanı sorgusu yok."""
+        parts = list(getattr(self, "_storage_parts", []))
+        fetch = getattr(self.app, "fetch", None)
+        prog = fetch.progress if fetch and fetch.busy else None
+        if prog:
+            name, _, detail = prog[1].partition("\n")
+            parts.append("İniyor: %s · %s" % (name[:50], detail))
+        elif getattr(self, "_fetch_state", ""):
+            parts.append(self._fetch_state)
+        self.storage_lb.set_text(" · ".join(parts))
 
     def _fill_course(self, course_id, topics):
         course = next((c for c in self.db.list_courses() if c["id"] == course_id), None)

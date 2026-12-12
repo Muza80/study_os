@@ -6,7 +6,9 @@ Thinbook'un Wi-Fi'ı sık kopuyor. Kural: ağ hatası bir "hata" değil, bir "be
 - is_transient(hata): yeniden denemeye değer ağ hatası mı (zaman aşımı, kopma, DNS, 5xx, 429)?
 - wait_online(): bağlantı gelene kadar artan aralıklarla (2→30 sn) bekler; iptal edilebilir.
 Diğer modüller ağ işlemini başarınca mark(True), ağ hatası alınca mark(False) çağırır: böylece
-durum göstergesi ek yoklama yapmadan güncel kalır. GTK'ya bağımlı değildir.
+durum göstergesi ek yoklama yapmadan güncel kalır. Sunucu meşgul/arızalı yanıtları (429, 5xx;
+server_busy) yeniden denenir ama bağlantı "yok" sayılmaz: yanıt geldiyse ağ çalışıyordur.
+GTK'ya bağımlı değildir.
 """
 import http.client
 import os
@@ -173,6 +175,20 @@ def is_transient(err):
 
 
 HTTP_CODE = re.compile(r"http error (\d{3})")
+BUSY_CODES = (429, 500, 502, 503, 504)
+
+
+def server_busy(err):
+    """Sunucu yanıt verdi ama meşgul ya da arızalı (429, 5xx): beklenip denenir, ağ kopması değildir."""
+    if isinstance(err, urllib.error.HTTPError):
+        return err.code in BUSY_CODES
+    m = HTTP_CODE.search(str(err or "").lower())
+    return bool(m) and int(m.group(1)) in BUSY_CODES
+
+
+def offline_error(err):
+    """Hata bağlantının gerçekten koptuğunu mu gösteriyor? (mark(False) için)"""
+    return not server_busy(err) and (is_transient(err) if isinstance(err, BaseException) else looks_network(err))
 
 
 def looks_network(text):
@@ -197,10 +213,11 @@ def retry(fn, attempts=4, max_wait=600, cancelled=lambda: False, on_wait=None, s
             return out
         except Exception as e:
             if not is_transient(e) or i == attempts - 1 or cancelled():
-                if is_transient(e):
+                if offline_error(e):
                     mark(False)
                 raise
-            mark(False)
+            if offline_error(e):
+                mark(False)
             if not wait_online(max_wait, cancelled, on_wait, check=check, sleep=sleep):
                 raise
             sleep(min(2 * (i + 1), 6))     # bağlantı yeni geldiyse DNS/DHCP otursun

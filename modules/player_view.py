@@ -172,14 +172,15 @@ class PlayerView(Gtk.Paned):
         row.pack_start(button("Dosya ekle…", self.add_files), False, False, 0)
         q.pack_start(row, False, False, 0)
         self.dl_box = vbox(4)
-        self.dl_bar = Gtk.ProgressBar()
+        self.dl_bar = Gtk.ProgressBar(show_text=True)
         self.dl_lb = label("", "dim", wrap=True)
         cancel = button("İptal", self.dl_cancel, "flat")
         self.dl_box.pack_start(self.dl_bar, False, False, 0)
-        self.dl_box.pack_start(hbox(6, self.dl_lb), False, False, 0)
+        lb_row = hbox(6, self.dl_lb)
+        self.dl_box.pack_start(lb_row, False, False, 0)
         self.dl_box.pack_start(cancel, False, False, 0)
-        self.dl_box.set_no_show_all(True)
-        for w in (self.dl_bar, self.dl_lb, cancel):
+        self.dl_box.set_no_show_all(True)        # içindekileri tek tek göster (show_all kutuya inmez)
+        for w in (self.dl_bar, lb_row, self.dl_lb, cancel):
             w.show()
         q.pack_start(self.dl_box, False, False, 0)
         self.q_state = label(getattr(self.app, "fetch", None) and self.app.fetch.state or "", "dim", wrap=True)
@@ -590,13 +591,21 @@ class PlayerView(Gtk.Paned):
         self.app.fetch.add_manual(url)
         self.dl_box.show()
         self.dl_bar.set_fraction(0)
+        self.dl_bar.set_text("%0")
         self.dl_lb.set_text("Başlatılıyor…")
         self.side.set_current_page(1)
 
     def _dl_progress(self, item, pct, text):
+        # text: "video adı\n%45 · 12,3 / 25,0 MB · 1,2 MB/s · kalan 0:42"
+        # yüzde çubuğun üstünde, boyut/hız/kalan altında, ad durum satırında (iki kez yazılmasın)
         self.dl_box.show()
         self.dl_bar.set_fraction(pct / 100.0)
-        self.dl_lb.set_text(text)
+        name, _, detail = text.partition("\n")
+        pct_txt, _, rest = detail.partition(" · ")
+        self.dl_bar.set_text(pct_txt or "%%%d" % pct)
+        self.dl_lb.set_text(rest)
+        if name:
+            self.q_state.set_text("İniyor: " + name)
 
     def _dl_finish(self, item, ok, err):
         if ok or err in ("iptal", ""):

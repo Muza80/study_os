@@ -129,6 +129,10 @@ sırada, video hazır, konu bitti. Turuncu çerçeve indirme hatası demektir. K
 
    Video açılınca arka plan indirmesi durur; yarım dosya kaldığı yerden sürer.
    **Şimdi indir** beklemeden indirir; yer sınırı yine geçerlidir.
+
+   İnen video hem Müfredat'ın durum satırında hem Oynatıcı → Sıra'da görünür:
+   `İniyor: Türev giriş · %45 · 12 / 25 MB · 1,2 MB/s · kalan 0:42`. YouTube görüntü ve sesi ayrı
+   indirir; ses parçası inerken satırın sonunda "ses" yazar ve yüzde yeniden sıfırdan sayar.
 4. Uygulama kapalıyken de iner: `install.sh` 15 dakikada bir çalışan bir cron işi kurar
    (`study-os --fetch`). İş yoksa saniyesinde çıkar; uygulama açılınca indirmeyi ona bırakır.
    Cihaz uykudayken indirme olmaz. Gece indirmesi için cihazı şarjda ve açık bırakın.
@@ -150,6 +154,8 @@ Wi-Fi koparsa hiçbir iş baştan başlamaz ve kopma "hata" sayılmaz:
   30 sn'de bırakır). İnen kısım `.part` dosyasında kalır, devamı kaldığı yerden istenir. Kopma uzun sürerse
   video sıraya geri döner (deneme hakkı düşmez) ve bağlantı gelince kendiliğinden sürer.
   3 dakika hiç veri gelmeyen indirme takılmış sayılıp yeniden başlatılır (yine kaldığı yerden).
+  YouTube "çok fazla istek" (429) ya da sunucu hatası (5xx) verirse bağlantı yok sayılmaz: indirme
+  1, 2, 5, 10 dakika arayla yeniden denenir. Altyazı inemese de video iner.
 - **Asistan:** DeepSeek yanıtı yarıda kesilirse aynı adım yeniden istenir; önceki adımlar ve araç
   sonuçları korunur. Web/YouTube araması ağ yüzünden başarısız olursa bağlantı beklenip bir kez daha
   denenir. Bağlantı beklenen süre asistanın süresinden **düşülmez**. Ağ Ayarlar'daki süre kadar
