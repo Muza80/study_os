@@ -24,9 +24,9 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
-from config import APP_NAME, DATA_DIR, Config  # noqa: E402
+from config import APP_NAME, BACKUP_DIR, DATA_DIR, Config  # noqa: E402
 from core.fetcher import FetchManager, try_lock  # noqa: E402
-from database import Database  # noqa: E402
+from database import Database, daily_backup  # noqa: E402
 from modules.common import Bus, label, post, vbox  # noqa: E402
 from modules.theme import CSS  # noqa: E402
 from modules.timer_bar import TimerBar  # noqa: E402
@@ -141,6 +141,15 @@ class StudyApp:
         self.bus.on("video-pause", lambda *a: self.fetch.set_playing(False))
         GLib.timeout_add_seconds(5, lambda: (self.fetch.tick(), False)[1])     # açılışı yavaşlatma
         GLib.timeout_add_seconds(60, lambda: (self.fetch.tick(), True)[1])
+        # Günlük yedek: açılıştan biraz sonra, sonra 3 saatte bir bakar (bugünkü varsa hiçbir şey yapmaz)
+        GLib.timeout_add_seconds(90, lambda: (self._backup(), False)[1])
+        GLib.timeout_add_seconds(3 * 3600, lambda: (self._backup(), True)[1])
+
+    def _backup(self):
+        try:
+            daily_backup(self.db, [BACKUP_DIR, self.cfg.get("backup_dir")])
+        except Exception as e:      # yedek alınamaması uygulamayı durdurmasın
+            print("yedek hatası:", e, file=sys.stderr)
 
     def _dl_finished(self, item, ok, err):
         self.bus.emit("dl-finish", item, ok, err)

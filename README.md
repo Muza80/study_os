@@ -48,6 +48,10 @@ cd ~/study_os && git pull
 
 Ya da uygulamada **Ayarlar → Uygulamayı güncelle**.
 
+yt-dlp (video indirici) kendini haftada bir otomatik günceller. YouTube değiştiği için bir indirme
+hata verirse hemen güncellenip bir kez daha denenir; yeni sürüm gelince daha önce hata alan indirmeler
+de baştan sıraya girer. Elle güncellemek için: **Ayarlar → yt-dlp'yi güncelle**.
+
 ## Veriler nerede?
 
 Depo dışında tutulur; `git pull` hiçbir zaman notlarınızı ya da kartlarınızı ezmez.
@@ -55,10 +59,25 @@ Depo dışında tutulur; `git pull` hiçbir zaman notlarınızı ya da kartları
 | Ne | Nerede |
 |---|---|
 | Veritabanı (notlar, kartlar, takvim, istatistik) | `~/.local/share/study_os/study.db` |
+| Günlük yedekler (son 7 gün) | `~/.local/share/study_os/backups/` |
 | Ayarlar ve API anahtarı (izin 600) | `~/.config/study_os/config.json` |
 | Videolar | `~/Videos/StudyOS` (Ayarlar'dan SD karta alınabilir) |
 | Son çalıştırma hata günlüğü | `~/.local/share/study_os/last-run.log` |
 | Arka plan indirme günlüğü | `~/.local/share/study_os/fetch.log` |
+
+### Yedek ve geri yükleme
+
+Veritabanı her gün kendiliğinden yedeklenir (`study-YYYY-AA-GG.db`); son 7 günün yedeği saklanır.
+Uygulama kapalıyken de arka plan işi yedek alır. Cihaz bozulursa yedekler de gider; bu yüzden
+**Ayarlar → Yedek → Ek kopya klasörü** ile bir SD kart ya da USB bellek klasörü seçmeniz önerilir.
+Kart o gün takılı değilse yalnızca iç belleğe yedeklenir.
+
+Geri yüklemek için uygulamayı kapatın ve istediğiniz günün yedeğini veritabanının yerine koyun:
+
+```bash
+cd ~/.local/share/study_os && for f in study.db study.db-wal study.db-shm; do [ -e "$f" ] && mv "$f" "$f.eski"; done
+cp backups/study-2026-12-13.db study.db
+```
 
 ## Kısayollar
 

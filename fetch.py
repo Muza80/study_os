@@ -16,9 +16,9 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from config import DATA_DIR, Config  # noqa: E402
+from config import BACKUP_DIR, DATA_DIR, Config  # noqa: E402
 from core import fetcher  # noqa: E402
-from database import Database  # noqa: E402
+from database import Database, daily_backup  # noqa: E402
 
 POLL = 5            # sn: indirme sürerken uygulama açıldı mı / video oynuyor mu kontrolü
 MAX_RUN = 6 * 3600  # tek çalışmada en fazla 6 saat (cron zaten yeniden başlatır)
@@ -57,15 +57,28 @@ def idle_probe():
     return fetcher.user_idle_seconds()
 
 
+def backup(cfg):
+    try:
+        db = Database()
+        try:
+            for p in daily_backup(db, [BACKUP_DIR, cfg.get("backup_dir")]):
+                log("yedek alındı: " + p)
+        finally:
+            db.close()
+    except Exception as e:
+        log("yedek alınamadı: %s" % e)
+
+
 def main(argv):
     once = "--once" in argv          # test için: tek tik
     force = "--now" in argv          # şartları bekleme (yer sınırı yine geçerli)
     if gui_running():
-        return 0
+        return 0                     # uygulama açıksa yedeği ve indirmeyi o yapar
+    cfg = Config()
+    backup(cfg)                      # uygulama hiç açılmasa da günlük yedek alınsın
     dl_lock = fetcher.try_lock(os.path.join(DATA_DIR, "download.lock"))
     if dl_lock is None:
         return 0                     # başka bir arka plan indirmesi sürüyor
-    cfg = Config()
     if not cfg.get("auto_download") and not force:
         db = Database()
         manual = [p for p in db.pending_downloads() if p["source"] == "manual"]

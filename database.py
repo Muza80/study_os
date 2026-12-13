@@ -6,6 +6,7 @@ GTK'ya bağımlı değildir.
 """
 import datetime as dt
 import os
+import re
 import sqlite3
 
 from config import DB_PATH
@@ -165,6 +166,57 @@ DL_STATUS = {"suggested": "öneri", "queued": "sırada", "downloading": "iniyor"
 EVENT_KINDS = {"task": "Görev", "exam": "Sınav", "video": "Video", "review": "Tekrar"}
 
 
+BACKUP_KEEP = 7
+BACKUP_RE = re.compile(r"^study-\d{4}-\d{2}-\d{2}\.db$")
+
+
+def daily_backup(db, dirs, keep=BACKUP_KEEP, today=None):
+    """Günde bir kez veritabanının tutarlı bir kopyası (study-YYYY-MM-DD.db); en yeni `keep` tanesi kalır.
+
+    dirs[0] gerekirse oluşturulur; diğerleri (ör. SD kart, USB) yalnızca o an varsa kullanılır, takılı
+    olmayan kartın yerine iç belleğe klasör açılmaz. Yeni alınan yedeklerin yollarını döndürür."""
+    name = "study-%s.db" % (today or dt.date.today()).isoformat()
+    made = []
+    for i, d in enumerate(dirs):
+        if not d:
+            continue
+        d = os.path.expanduser(d)
+        try:
+            if i == 0:
+                os.makedirs(d, exist_ok=True)
+            elif not os.path.isdir(d):
+                continue
+        except OSError:
+            continue
+        path = os.path.join(d, name)
+        if not os.path.exists(path):
+            tmp = path + ".tmp"
+            try:
+                dst = sqlite3.connect(tmp)
+                try:
+                    db.conn.backup(dst)      # yazma sürerken bile tutarlı kopya (SQLite yedekleme API'si)
+                finally:
+                    dst.close()
+                os.replace(tmp, path)
+                made.append(path)
+            except (sqlite3.Error, OSError):
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
+                continue
+        try:
+            old = sorted(f for f in os.listdir(d) if BACKUP_RE.match(f))
+        except OSError:
+            continue
+        for f in old[:-keep] if keep > 0 else []:
+            try:
+                os.remove(os.path.join(d, f))
+            except OSError:
+                pass
+    return made
+
+
 def today_str(d=None):
     return (d or dt.date.today()).isoformat()
 
@@ -187,8 +239,6 @@ class Database:
             if col not in cols:
                 c.execute("ALTER TABLE %s ADD COLUMN %s %s" % (table, col, decl))
         c.execute("CREATE INDEX IF NOT EXISTS idx_videos_topic ON videos(topic_id)")
-        # Yarıda kalan indirmeler (çökme / kapanma) tekrar sıraya
-        c.execute("UPDATE downloads SET status='queued' WHERE status='downloading'")
         c.execute("PRAGMA user_version=%d" % SCHEMA_VERSION)
         c.commit()
 
@@ -536,6 +586,18 @@ class Database:
                       "finished_at=datetime('now','localtime') WHERE id=?", (status, error[:300], dl_id))
         else:
             self._run("UPDATE downloads SET status=?, error=? WHERE id=?", (status, error[:300], dl_id))
+
+    def recover_interrupted(self):
+        """Yarıda kalan indirmeler (çökme / elektrik kesilmesi) yeniden sıraya.
+
+        Yalnızca indirme yöneticisi açılırken çağrılır; her bağlantı açılışında değil (yoksa o an
+        inmekte olan video "sırada" görünür)."""
+        self._run("UPDATE downloads SET status='queued' WHERE status='downloading'")
+
+    def requeue_failed(self, exclude=None):
+        """yt-dlp güncellendi: eski sürümle başarısız olan indirmelere baştan yeni şans ver."""
+        self._run("UPDATE downloads SET status='queued', attempts=0, error='' WHERE status='failed' AND id!=?",
+                  (exclude or 0,))
 
     def retry_failed(self, max_attempts=3, after_min=30):
         """Hata alanları (ağ kopması vb.) yarım saat sonra, en fazla birkaç kez yeniden dene."""

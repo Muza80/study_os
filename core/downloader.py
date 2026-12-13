@@ -23,6 +23,8 @@ from core import net
 
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 LOCAL_BIN = os.path.expanduser("~/.local/bin")
+UPDATE_EVERY = 7 * 86400   # yt-dlp haftada bir kendini günceller (YouTube sık değişir)
+UPDATE_ON_FAIL = 12 * 3600  # indirme hata verirse: son denemeden bu kadar geçtiyse hemen güncelle
 STALL_S = 180          # bu kadar süre yt-dlp'den hiç satır gelmezse bağlantı takıldı say
 WATCH_EVERY = 5
 NET_ARGS = [           # zayıf Wi-Fi: kısa kopmaları yt-dlp içinde atlat, takılan soketi 30 sn'de bırak
@@ -219,6 +221,8 @@ class Job:
         ytdlp = find_ytdlp()
         if not ytdlp:
             return False, "yt-dlp bulunamadı. install.sh'yi çalıştırın."
+        if self.cancelled:          # süreç açılmadan durduruldu (ör. video oynamaya başladı)
+            return False, "iptal"
         os.makedirs(self.cfg.get("video_dir"), exist_ok=True)
         env = dict(os.environ, NO_COLOR="1", PYTHONUNBUFFERED="1")
         try:
@@ -227,6 +231,8 @@ class Job:
                                          env=env, errors="replace")
         except OSError as e:
             return False, str(e)
+        if self.cancelled:          # cancel() süreç açılırken geldiyse onu kaçırma
+            self.cancel()
         last_err, last_pct, last_t = "", -1.0, 0.0
         self.last_out = time.monotonic()
         threading.Thread(target=self._watch, args=(self.proc,), daemon=True).start()
@@ -334,6 +340,43 @@ def search_videos(query, n=8, timeout=60):
         return normalize_search(json.loads(r.stdout)), ""
     except ValueError:
         return [], "arama sonucu okunamadı"
+
+
+def ytdlp_version(exe):
+    try:
+        r = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=60)
+        return r.stdout.strip() if r.returncode == 0 else ""
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def auto_update_ytdlp(stamp, min_age, clock=time.time):
+    """Son denemenin üzerinden min_age sn geçtiyse yt-dlp'yi günceller. Sürüm değiştiyse True.
+
+    Yalnızca kullanıcının yazabildiği kurulum (install.sh'nin ~/.local/bin'e koyduğu) güncellenir;
+    dağıtım paketine dokunulmaz. Deneme zamanı `stamp` dosyasına yazılır: ağ yoksa ya da güncelleme
+    başarısızsa her indirmede yeniden denemez."""
+    exe = find_ytdlp()
+    if not exe or not os.access(exe, os.W_OK) or not os.access(os.path.dirname(exe), os.W_OK):
+        return False
+    try:
+        if clock() - os.path.getmtime(stamp) < min_age:
+            return False
+    except OSError:
+        pass                        # hiç denenmemiş
+    try:
+        os.makedirs(os.path.dirname(stamp), exist_ok=True)
+        with open(stamp, "w") as f:
+            f.write(time.strftime("%Y-%m-%d %H:%M:%S\n"))
+    except OSError:
+        return False
+    old = ytdlp_version(exe)
+    try:
+        subprocess.run(_low_priority() + [exe, "-U"], capture_output=True, text=True, timeout=300)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    new = ytdlp_version(exe)
+    return bool(new) and new != old
 
 
 def update_ytdlp():

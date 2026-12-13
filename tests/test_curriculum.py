@@ -88,15 +88,33 @@ class CurriculumDbTest(unittest.TestCase):
         st = self.db.queue_stats()
         self.assertEqual(st["n"], 3)
 
-    def test_reopen_resets_downloading(self):
+    def test_reopen_keeps_downloading_until_recover(self):
         path = os.path.join(tempfile.mkdtemp(), "s.db")
         db = Database(path)
         d = db.queue_download("u", yt_id="z")
         db.set_download_status(d, "downloading")
+        other = Database(path)       # başka bir thread bağlantı açtı: inen video "sırada"ya dönmemeli
+        self.assertEqual(db.get_download(d)["status"], "downloading")
+        self.assertEqual(db.pending_downloads(), [])
+        other.close()
         db.close()
-        db = Database(path)
+        db = Database(path)          # çökmeden sonra: indirme yöneticisi açılınca yeniden sıraya
+        db.recover_interrupted()
         self.assertEqual(db.get_download(d)["status"], "queued")
         db.close()
+
+    def test_requeue_failed_after_update(self):
+        d1 = self.db.queue_download("u1", yt_id="a")
+        d2 = self.db.queue_download("u2", yt_id="b")
+        d3 = self.db.queue_download("u3", yt_id="c")
+        for d in (d1, d2, d3):
+            for _ in range(3):
+                self.db.set_download_status(d, "failed", "eski sürüm")
+        self.db.requeue_failed(exclude=d3)
+        for d in (d1, d2):
+            r = self.db.get_download(d)
+            self.assertEqual((r["status"], r["attempts"], r["error"]), ("queued", 0, ""))
+        self.assertEqual(self.db.get_download(d3)["status"], "failed")
 
 
 class OutlineTest(unittest.TestCase):

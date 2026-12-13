@@ -22,7 +22,7 @@ import threading
 import time
 
 from core import net
-from core.downloader import Job, estimate_size
+from core.downloader import UPDATE_EVERY, UPDATE_ON_FAIL, Job, auto_update_ytdlp, estimate_size
 
 GB = 1024 ** 3
 UNKNOWN_SIZE = 600 * 1024 ** 2     # boyutu bilinmeyen indirme (ör. oynatma listesi) için ayrılan yer
@@ -162,6 +162,12 @@ def try_lock(path):
     return f
 
 
+def ytdlp_updater(min_age):
+    """Gerçek güncelleyici: deneme zamanı veri klasöründe tutulur."""
+    from config import DATA_DIR
+    return auto_update_ytdlp(os.path.join(DATA_DIR, "ytdlp-update.stamp"), min_age)
+
+
 def fmt_gb(n):
     return ("%.1f GB" % (n / GB)).replace(".", ",")
 
@@ -224,9 +230,14 @@ class FetchManager:
 
     def __init__(self, cfg, db_factory, post=None, job_factory=Job, now=dt.datetime.now,
                  probe_ac=on_ac_power, probe_idle=user_idle_seconds, probe_storage=storage_status,
-                 chain=True, gate=None, link=None, net_check=None, clock=time.monotonic):
+                 chain=True, gate=None, link=None, net_check=None, clock=time.monotonic, updater=None):
         self.cfg, self.db_factory = cfg, db_factory
         self.db = db_factory()
+        self.db.recover_interrupted()     # önceki çalışmada yarıda kalan indirme yeniden sıraya
+        # yt-dlp güncelleyici (işçi thread'inde çağrılır). Sahte iş fabrikasıyla (testler) gerçek yt-dlp'ye dokunma.
+        if updater is None:
+            updater = ytdlp_updater if job_factory is Job else (lambda min_age: False)
+        self.updater = updater
         self.post = post or (lambda fn, *a: fn(*a))
         self.job_factory, self.now = job_factory, now
         self.probe_ac, self.probe_idle, self.probe_storage = probe_ac, probe_idle, probe_storage
@@ -373,7 +384,7 @@ class FetchManager:
             db.conn.commit()
             self.post(self.on_item, item, vid)
 
-        network = False
+        network = updated = False
         try:
             self.job = self.job_factory(item["url"], self.cfg, progress, got_item)
             if self._paused_for_video:
@@ -381,20 +392,39 @@ class FetchManager:
             if not self._paused_for_video and not self.net_check():
                 ok, err, network = False, "ağ bağlantısı yok", True    # boşuna yt-dlp açma
             else:
+                updated = not self._paused_for_video and self._update(UPDATE_EVERY)   # haftalık
                 ok, err = self.job.run()
                 network = bool(getattr(self.job, "network", False))
+                # YouTube değişince eski yt-dlp hata verir: yeni sürüm varsa güncelle, bir kez daha dene
+                if (not ok and not network and err != "iptal" and not self._paused_for_video
+                        and self._update(UPDATE_ON_FAIL)):
+                    updated = True
+                    self.post(self._set_state, "yt-dlp güncellendi, yeniden deneniyor: %s"
+                              % (item["title"] or item["url"])[:60])
+                    self.job = self.job_factory(item["url"], self.cfg, progress, got_item)
+                    if self._paused_for_video:
+                        self.job.cancel()
+                    ok, err = self.job.run()
+                    network = bool(getattr(self.job, "network", False))
         except Exception as e:     # beklenmeyen hata sırayı kilitlemesin
             ok, err = False, str(e)
         finally:
             db.close()
-        self.post(self._finish, item, ok, err, network)
+        self.post(self._finish, item, ok, err, network, updated)
+
+    def _update(self, min_age):
+        """yt-dlp güncellemesi (işçi thread'inde; ağ yoksa ya da zamanı gelmediyse hemen döner)."""
+        try:
+            return bool(self.updater(min_age))
+        except Exception:
+            return False
 
     def _progress(self, item, pct, text):
         if self.current is item:          # bitmiş bir işin geç gelen satırı eskisinin üstüne yazmasın
             self.progress = (pct, text)
             self.on_progress(item, pct, text)
 
-    def _finish(self, item, ok, err, network=False):
+    def _finish(self, item, ok, err, network=False, updated=False):
         self.progress = None
         paused = self._paused_for_video
         held = False
@@ -414,6 +444,8 @@ class FetchManager:
             self.db.set_download_status(item["id"], "rejected", "iptal edildi")
         else:
             self.db.set_download_status(item["id"], "failed", err)
+        if updated:      # eski sürümle başarısız olanlar yeni sürümle baştan denensin
+            self.db.requeue_failed(exclude=None if ok else item["id"])
         self.thread, self.job, self.current = None, None, None
         self._paused_for_video = False
         if held == "net":
@@ -425,6 +457,8 @@ class FetchManager:
         else:
             self._set_state("İndirildi: %s" % (item["title"] or "video")[:60] if ok
                             else ("Durdu (video oynuyor)" if paused else "Hata: %s" % err[:80]))
+        if updated and not held:
+            self._set_state(self.state + " · yt-dlp güncellendi")
         self.on_finish(item, ok, err)
         if self.chain and not paused and not held:
             self.tick()

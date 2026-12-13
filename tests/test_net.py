@@ -421,5 +421,159 @@ class SessionNetTest(unittest.TestCase):
         self.assertIsNotNone(db.get_topic(tid)["resources_at"])
 
 
+class UpdateTest(unittest.TestCase):
+    """yt-dlp eskiyince: güncelle, başarısız olanları yeniden sıraya al."""
+
+    def setUp(self):
+        self.path = os.path.join(tempfile.mkdtemp(), "u.db")
+        self.db = Database(self.path)
+        self.calls = queue.Queue()
+        NetJob.runs = 0
+        self.updates = []
+
+    def tearDown(self):
+        self.db.close()
+
+    def mgr(self, results):
+        import datetime as dt
+
+        def updater(min_age):
+            self.updates.append(min_age)
+            return results.pop(0) if results else False
+        return fetcher.FetchManager(
+            {"video_dir": tempfile.mkdtemp(), "max_height": 720}, lambda: Database(self.path),
+            post=lambda fn, *a: self.calls.put((fn, a)), job_factory=NetJob,
+            now=lambda: dt.datetime(2026, 1, 1, 15), probe_ac=lambda: True, probe_idle=lambda: 0,
+            probe_storage=lambda cfg: {"free": 10 ** 12, "reserve": 0, "quota": 0, "used": 0, "room": 10 ** 12},
+            link=lambda: True, net_check=lambda: True, clock=lambda: 1000.0, updater=updater, chain=False)
+
+    def drain(self, m):
+        while m.busy:
+            fn, a = self.calls.get(timeout=5)
+            fn(*a)
+        while not self.calls.empty():
+            fn, a = self.calls.get_nowait()
+            fn(*a)
+
+    def test_failure_triggers_update_and_retry(self):
+        old = self.db.queue_download("https://y/watch?v=o", yt_id="o", source="manual")
+        for _ in range(3):
+            self.db.set_download_status(old, "failed", "Unable to extract")
+        dl = self.db.queue_download("https://y/watch?v=a", yt_id="a", source="manual")
+        NetJob.script = [(False, "ERROR: Unable to extract uploader id", False), (True, "", False)]
+        m = self.mgr([False, True])          # haftalık: gerek yok; hata sonrası: yeni sürüm geldi
+        m.tick()
+        self.drain(m)
+        self.assertEqual(self.updates, [downloader.UPDATE_EVERY, downloader.UPDATE_ON_FAIL])
+        self.assertEqual(NetJob.runs, 2)
+        self.assertEqual(self.db.get_download(dl)["status"], "done")
+        r = self.db.get_download(old)        # eski sürümle düşenler baştan denenecek
+        self.assertEqual((r["status"], r["attempts"]), ("queued", 0))
+        self.assertIn("yt-dlp güncellendi", m.state)
+        m.shutdown()
+
+    def test_no_new_version_counts_as_failure(self):
+        dl = self.db.queue_download("https://y/watch?v=a", yt_id="a", source="manual")
+        NetJob.script = [(False, "ERROR: Video unavailable", False)]
+        m = self.mgr([False, False])
+        m.tick()
+        self.drain(m)
+        self.assertEqual(NetJob.runs, 1)
+        r = self.db.get_download(dl)
+        self.assertEqual((r["status"], r["attempts"]), ("failed", 1))
+        m.shutdown()
+
+    def test_network_error_does_not_update(self):
+        self.db.queue_download("https://y/watch?v=a", yt_id="a", source="manual")
+        NetJob.script = [(False, "timed out", True)]
+        m = self.mgr([False])
+        m.tick()
+        self.drain(m)
+        self.assertEqual(self.updates, [downloader.UPDATE_EVERY])   # ağ hatasında güncelleme denenmez
+        m.shutdown()
+
+    def test_downloading_status_kept_during_job(self):
+        dl = self.db.queue_download("https://y/watch?v=a", yt_id="a", source="manual")
+        seen = []
+
+        class SpyJob(NetJob):
+            def run(job):
+                other = Database(self.path)
+                seen.append(other.get_download(dl)["status"])
+                other.close()
+                return True, ""
+        m = fetcher.FetchManager(
+            {"video_dir": tempfile.mkdtemp(), "max_height": 720}, lambda: Database(self.path),
+            post=lambda fn, *a: self.calls.put((fn, a)), job_factory=SpyJob,
+            probe_storage=lambda cfg: {"free": 1, "reserve": 0, "quota": 0, "used": 0, "room": 10 ** 12},
+            link=lambda: True, net_check=lambda: True, chain=False)
+        m.tick()
+        self.drain(m)
+        self.assertEqual(seen, ["downloading"])     # Müfredat'ta "iniyor" görünür, "Kaldır" çıkmaz
+        m.shutdown()
+
+    @unittest.skipUnless(os.name == "posix", "sahte yt-dlp kabuk betiği")
+    def test_auto_update_ytdlp(self):
+        d = tempfile.mkdtemp()
+        exe = os.path.join(d, "yt-dlp")
+        ver = os.path.join(d, "ver")
+        with open(ver, "w") as f:
+            f.write("2026.01.01\n")
+        with open(exe, "w") as f:
+            f.write('#!/bin/sh\ncase "$1" in --version) cat "%s";; -U) echo 2026.02.02 > "%s";; esac\n'
+                    % (ver, ver))
+        os.chmod(exe, 0o755)
+        stamp = os.path.join(d, "stamp")
+        orig = downloader.find_ytdlp
+        downloader.find_ytdlp = lambda: exe
+        try:
+            self.assertTrue(downloader.auto_update_ytdlp(stamp, 3600))       # ilk kez: güncellendi
+            self.assertFalse(downloader.auto_update_ytdlp(stamp, 3600))      # az önce denendi
+            os.utime(stamp, (0, 0))
+            self.assertFalse(downloader.auto_update_ytdlp(stamp, 3600))      # zamanı geldi ama sürüm aynı
+        finally:
+            downloader.find_ytdlp = orig
+
+    def test_cancel_before_start_does_not_spawn(self):
+        job = downloader.Job("https://y/watch?v=a", {"video_dir": tempfile.mkdtemp()})
+        orig_find, orig_popen = downloader.find_ytdlp, downloader.subprocess.Popen
+        downloader.find_ytdlp = lambda: "/bin/true"
+
+        def boom(*a, **k):
+            raise AssertionError("yt-dlp açılmamalıydı")
+        downloader.subprocess.Popen = boom
+        try:
+            job.cancel()
+            self.assertEqual(job.run(), (False, "iptal"))
+        finally:
+            downloader.find_ytdlp, downloader.subprocess.Popen = orig_find, orig_popen
+
+
+class BackupTest(unittest.TestCase):
+    def test_daily_backup_rotation_and_content(self):
+        import datetime as dt
+        import sqlite3
+        from database import daily_backup
+        d = tempfile.mkdtemp()
+        db = Database(os.path.join(d, "study.db"))
+        db.add_note("türev notu")
+        main_dir, sd = os.path.join(d, "backups"), os.path.join(d, "sd-yok")
+        day = dt.date(2026, 3, 1)
+        made = daily_backup(db, [main_dir, sd], keep=3, today=day)
+        self.assertEqual(made, [os.path.join(main_dir, "study-2026-03-01.db")])
+        self.assertFalse(os.path.exists(sd))                     # takılı olmayan kart için klasör açılmaz
+        self.assertEqual(daily_backup(db, [main_dir], keep=3, today=day), [])   # aynı gün ikinci kez yok
+        con = sqlite3.connect(made[0])
+        self.assertEqual(con.execute("SELECT text FROM notes").fetchone()[0], "türev notu")
+        con.close()
+        os.makedirs(sd)
+        for i in range(1, 6):
+            daily_backup(db, [main_dir, sd], keep=3, today=day + dt.timedelta(days=i))
+        for folder in (main_dir, sd):
+            self.assertEqual(sorted(os.listdir(folder)),
+                             ["study-2026-03-04.db", "study-2026-03-05.db", "study-2026-03-06.db"])
+        db.close()
+
+
 if __name__ == "__main__":
     unittest.main()

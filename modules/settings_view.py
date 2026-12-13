@@ -55,6 +55,8 @@ FIELDS = [
     ("cards_per_session", "Oturum başına kart", "int", (5, 200)),
     ("pause_video_on_break", "Mola başlayınca videoyu durdur", "bool", None),
     ("pause_timer_with_video", "Video durunca sayaç da dursun / oynayınca başlasın", "bool", None),
+    ("—", "Yedek (her gün otomatik, son 7 gün)", None, None),
+    ("backup_dir", "Ek kopya klasörü (SD kart / USB; boş = yok)", "folder", None),
 ]
 
 
@@ -107,7 +109,8 @@ class SettingsView(Gtk.Box):
         inner.pack_start(row, False, False, 0)
         self.out = label("", "dim", wrap=True, selectable=True)
         inner.pack_start(self.out, False, False, 0)
-        inner.pack_start(label("Veriler: ~/.local/share/study_os · Ayarlar: ~/.config/study_os", "dim"),
+        inner.pack_start(label("Veriler: ~/.local/share/study_os · Yedekler: ~/.local/share/study_os/backups"
+                               " · Ayarlar: ~/.config/study_os", "dim"),
                          False, False, 8)
         self.pack_start(scrolled(inner), True, True, 0)
 
@@ -169,7 +172,7 @@ class SettingsView(Gtk.Box):
         raise ValueError(kind)
 
     def _pick_folder(self, entry):
-        dlg = Gtk.FileChooserDialog(title="Video klasörü", transient_for=self.app.win,
+        dlg = Gtk.FileChooserDialog(title="Klasör seç", transient_for=self.app.win,
                                     action=Gtk.FileChooserAction.SELECT_FOLDER)
         dlg.add_buttons("İptal", Gtk.ResponseType.CANCEL, "Seç", Gtk.ResponseType.OK)
         if dlg.run() == Gtk.ResponseType.OK:

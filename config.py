@@ -22,6 +22,7 @@ CONFIG_DIR = os.path.join(_xdg("XDG_CONFIG_HOME", "~/.config"), APP_ID)
 DATA_DIR = os.path.join(_xdg("XDG_DATA_HOME", "~/.local/share"), APP_ID)
 CONFIG_PATH = os.path.join(CONFIG_DIR, "config.json")
 DB_PATH = os.path.join(DATA_DIR, "study.db")
+BACKUP_DIR = os.path.join(DATA_DIR, "backups")      # günlük otomatik yedekler (son 7 gün)
 
 
 def _default_video_dir():
@@ -91,6 +92,8 @@ DEFAULTS = {
     # Genel
     "daily_goal_min": 120,
     "cards_per_session": 30,
+    # Yedek: her gün BACKUP_DIR'e alınır; burası doluysa (ör. SD kart) oraya da kopyalanır
+    "backup_dir": "",
 }
 
 
