@@ -126,7 +126,7 @@ fi
 # ---------------------------------------------------------------------------
 # 3) Başlatıcı, menü ve masaüstü kısayolu
 # ---------------------------------------------------------------------------
-chmod +x "$APP_DIR/study-os" "$APP_DIR/main.py" "$APP_DIR/wifi-fix.sh"
+chmod +x "$APP_DIR/study-os" "$APP_DIR/main.py" "$APP_DIR/wifi-fix.sh" "$APP_DIR/audio-check.sh"
 ln -sf "$APP_DIR/study-os" "$BIN_DIR/study-os"
 
 say "Python dosyaları önceden derleniyor (daha hızlı açılış)"

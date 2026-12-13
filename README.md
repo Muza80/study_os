@@ -200,7 +200,11 @@ kopmaların asıl nedeni uzaklık ya da engeldir. `iw` paketini install.sh kurar
   sırasında uykuya geçip uyanamıyordu. Uygulama artık duraklatılmışken sessizlik göndererek aygıtı açık
   tutar (Ayarlar → "Duraklatınca ses aygıtını açık tut", varsayılan açık). Yine olursa
   Ayarlar → Ses çıkışı = `alsa` deneyin.
-- **Ses yok:** `aplay -l` ile ses kartının göründüğünü kontrol edin. Bay Trail cihazlarda genelde `alsa-ucm-conf` paketi gerekir. antiX'te Ayarlar → Ses çıkışı = `alsa` deneyin.
+- **Ses yok ya da video bir süre sonra donuyor:** `./audio-check.sh` ses kartını, sürücüyü, ses sunucusunu,
+  UCM profilini ve karıştırıcıyı denetler, kısa bir bip çalıp duyup duymadığınızı sorar. Hiçbir ayarı
+  değiştirmez; sonuç `~/ses-rapor.txt` dosyasına yazılır ve sonunda bir ÖZET bölümü vardır.
+  Ses aygıtı takılırsa video da donar, çünkü görüntü sese göre ilerler.
+- **Ses yok (elle):** `aplay -l` ile ses kartının göründüğünü kontrol edin. Bay Trail cihazlarda genelde `alsa-ucm-conf` paketi gerekir. antiX'te Ayarlar → Ses çıkışı = `alsa` deneyin.
 - **YouTube indirmesi hata veriyor:** Ayarlar → yt-dlp'yi güncelle. 32-bit sistemde `quickjs` kurulu olmalı.
   Uygulama `~/.local/bin/yt-dlp`'yi (install.sh'nin kurduğu güncel sürüm) dağıtımın paketine tercih eder;
   `apt` ile kurulmuş eski bir yt-dlp YouTube'da "The page needs to be reloaded" hatası verebilir.
